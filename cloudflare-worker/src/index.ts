@@ -73,6 +73,49 @@ async function verifyFirebaseToken(request: Request, env: Env) {
   return payload.sub;
 }
 
+// BEGIN activity-execution policy
+/**
+ * Teacher policy: evidence that documents EXECUTING a school activity is
+ * classified first under "أداء الواجبات الوظيفية". The prompt asks for this,
+ * but the model does not always follow it, so it is enforced here after the
+ * analysis. Only the element order changes; no fact, result or mandatory
+ * requirement is added (the teacher confirms requirements herself).
+ */
+const DUTY_ELEMENT_NAME = "أداء الواجبات الوظيفية";
+// Strong signals only: a lesson activity ("نشاط صفي") is not a school activity.
+const ACTIVITY_EXECUTION_PATTERN =
+  /(تقرير\s+(تنفيذ\s+)?(ال)?نشاط(?!\s*(ال)?صفي)|تنفيذ\s+(ال)?(نشاط|فعالية|مسابقة)(?!\s*(ال)?(صفي|تعليمي))|(منفذ|منفذة|منفذات)\s+(ال)?(نشاط|فعالية|مسابقة)|(رائد|رائدة|رائدات)\s+(ال)?نشاط)/;
+
+function normalizeArabicForMatch(text: string) {
+  return text
+    .replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g, "")
+    .replace(/[أإآ]/g, "ا")
+    .replace(/ى/g, "ي");
+}
+
+function documentsActivityExecution(texts: string[]) {
+  return ACTIVITY_EXECUTION_PATTERN.test(normalizeArabicForMatch(texts.join("\n")));
+}
+
+function applyActivityExecutionPolicy(
+  classifications: Analysis["suggestedClassifications"],
+  framework: WorkerFrameworkElement[],
+  texts: string[]
+): Analysis["suggestedClassifications"] {
+  const duty = framework.find((element) => element.officialName === DUTY_ELEMENT_NAME);
+  if (!duty || !documentsActivityExecution(texts)) return classifications;
+  const existing = classifications.find((entry) => entry.elementId === duty.id);
+  const others = classifications.filter((entry) => entry.elementId !== duty.id);
+  const first = existing ?? {
+    elementId: duty.id,
+    elementName: duty.officialName,
+    reason: "يوثق الشاهد تنفيذ نشاط مدرسي، وتنفيذ الأنشطة من الواجبات الوظيفية للمعلم.",
+    requirementIds: [],
+  };
+  return [first, ...others].slice(0, 3);
+}
+// END activity-execution policy
+
 function stripCodeFence(text: string) {
   return text
     .trim()
@@ -459,6 +502,7 @@ NON-NEGOTIABLE RULES:
 - Order suggestedClassifications from strongest evidence match to weakest supported match. The first suggestion is the recommended primary classification.
 - Each classification reason must independently explain the exact evidence that supports that element.
 - Do not add a classification merely because it is thematically related.
+- CLASSIFICATION POLICY (set by the teacher): evidence that documents EXECUTING a school activity, event, initiative or competition (تنفيذ نشاط) is classified first under the element "أداء الواجبات الوظيفية" when it exists in VERIFIED_FRAMEWORK. Other elements may follow only if the evidence directly supports them; never put such an activity first under "تهيئة بيئة تعليمية" merely because it is a classroom or learning-environment activity.
 - Each element may contain a list of mandatory requirements. For every suggested classification, return requirementIds only for mandatory requirements that this evidence DIRECTLY documents.
 - Never mark a mandatory requirement merely because it usually accompanies the activity or because the element is related. If the evidence does not prove it, omit its id.
 - requirementIds are suggestions for teacher confirmation, not an automatic score or final decision.
@@ -509,7 +553,20 @@ ${evidence}
       });
 
       const parsed = parseModelJson(aiResult);
-      const safe = sanitizeAnalysis(parsed, framework);
+      const sanitized = sanitizeAnalysis(parsed, framework);
+      const safe = {
+        ...sanitized,
+        suggestedClassifications: applyActivityExecutionPolicy(
+          sanitized.suggestedClassifications,
+          framework,
+          [
+            ...parts,
+            // Evidence text only: the model's own drafts must not trigger the policy.
+            ...files.map((file) => file.name),
+            ...sanitized.extractedFacts.map((item) => item.fact),
+          ]
+        ),
+      };
       const conversionWarnings = unreadableFiles.map(
         (name) => `تعذر قراءة الملف «${name}» ضمن هذه المحاولة.`
       );

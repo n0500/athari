@@ -88,6 +88,11 @@ function ReviewInner() {
   const [error, setError] = useState("");
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  // Elements added by hand when the analysis did not suggest them: the final
+  // word on classification belongs to the teacher, not the analysis.
+  const [manualClassifications, setManualClassifications] = useState<SuggestedClassification[]>([]);
+  const [frameworkElements, setFrameworkElements] = useState<{ id: string; officialName: string }[]>([]);
+  const [classificationNote, setClassificationNote] = useState("");
   const [primaryId, setPrimaryId] = useState("");
   const [requirementIdsByElement, setRequirementIdsByElement] = useState<Record<string, string[]>>({});
   const [title, setTitle] = useState("");
@@ -121,11 +126,15 @@ function ReviewInner() {
           record?.aiAnalysis?.suggestedClassifications?.slice(0, MAX_CLASSIFICATIONS) ?? [];
         const approved = record?.approvedContent?.classifications ?? [];
 
+        // Approved elements the analysis did not suggest were added by hand;
+        // keep them so reopening the evidence never drops them.
+        const manual = approved
+          .filter((entry) => !analysisSuggestions.some((suggestion) => suggestion.elementId === entry.elementId))
+          .map((entry) => ({ elementId: entry.elementId, elementName: entry.elementName, reason: "", requirementIds: [] }));
+        setManualClassifications(manual);
+
         const approvedIds = approved
           .map((entry) => entry.elementId)
-          .filter((elementId) =>
-            analysisSuggestions.some((suggestion) => suggestion.elementId === elementId)
-          )
           .slice(0, MAX_CLASSIFICATIONS);
 
         if (approvedIds.length) {
@@ -139,7 +148,7 @@ function ReviewInner() {
         }
 
         const requirementMap: Record<string, string[]> = {};
-        for (const suggestion of analysisSuggestions) {
+        for (const suggestion of [...analysisSuggestions, ...manual]) {
           const approvedClassification = approved.find(
             (entry) => entry.elementId === suggestion.elementId
           );
@@ -175,9 +184,46 @@ function ReviewInner() {
   }, [id]);
 
   const suggestions = useMemo(
-    () => item?.aiAnalysis?.suggestedClassifications?.slice(0, MAX_CLASSIFICATIONS) ?? [],
-    [item]
+    () => [
+      ...(item?.aiAnalysis?.suggestedClassifications?.slice(0, MAX_CLASSIFICATIONS) ?? []),
+      ...manualClassifications,
+    ],
+    [item, manualClassifications]
   );
+
+  useEffect(() => {
+    let alive = true;
+    getActiveFrameworkElements()
+      .then((elements) => { if (alive) setFrameworkElements(elements.map(({ id, officialName }) => ({ id, officialName }))); })
+      .catch(() => undefined);
+    return () => { alive = false; };
+  }, []);
+
+  const addableElements = useMemo(
+    () => frameworkElements.filter((element) => !suggestions.some((entry) => entry.elementId === element.id)),
+    [frameworkElements, suggestions]
+  );
+
+  function addManualClassification(element: { id: string; officialName: string }) {
+    if (selectedIds.length >= MAX_CLASSIFICATIONS) {
+      setClassificationNote(`يمكن اختيار ${MAX_CLASSIFICATIONS} عناصر كحد أقصى. ألغي أحد العناصر المحددة أولًا.`);
+      return;
+    }
+    setClassificationNote("");
+    setManualClassifications((current) => [...current, { elementId: element.id, elementName: element.officialName, reason: "", requirementIds: [] }]);
+    setRequirementIdsByElement((current) => ({ ...current, [element.id]: current[element.id] ?? [] }));
+    setSelectedIds((current) => [...current, element.id]);
+    if (!primaryId) setPrimaryId(element.id);
+  }
+
+  function removeManualClassification(elementId: string) {
+    setManualClassifications((current) => current.filter((entry) => entry.elementId !== elementId));
+    setSelectedIds((current) => {
+      const next = current.filter((id) => id !== elementId);
+      if (primaryId === elementId) setPrimaryId(next[0] ?? "");
+      return next;
+    });
+  }
 
   const selectedClassifications = useMemo(
     () => suggestions.filter((suggestion) => selectedIds.includes(suggestion.elementId)),
@@ -474,7 +520,11 @@ function ReviewInner() {
         if (primaryId === suggestion.elementId) setPrimaryId(next[0] ?? "");
         return next;
       }
-      if (current.length >= MAX_CLASSIFICATIONS) return current;
+      if (current.length >= MAX_CLASSIFICATIONS) {
+        setClassificationNote(`يمكن اختيار ${MAX_CLASSIFICATIONS} عناصر كحد أقصى. ألغي أحد العناصر المحددة أولًا.`);
+        return current;
+      }
+      setClassificationNote("");
       const next = [...current, suggestion.elementId];
       if (!primaryId) setPrimaryId(suggestion.elementId);
       return next;
@@ -848,11 +898,12 @@ function ReviewInner() {
               const requirements = requirementsForElement(suggestion.elementId);
               const selectedRequirements = requirementIdsByElement[suggestion.elementId] ?? [];
               const aiSuggested = new Set(suggestion.requirementIds ?? []);
+              const isManual = manualClassifications.some((entry) => entry.elementId === suggestion.elementId);
               return (
                 <div key={suggestion.elementId} className={`ath-choice ${isSelected ? "sel" : ""}`}>
                   <button type="button" className="main" onClick={() => toggleClassification(suggestion)} aria-pressed={isSelected}>
                     <ElementArt elementId={suggestion.elementId} className="art" />
-                    <span className="tx"><strong>{suggestion.elementName}</strong><p>{suggestion.reason}</p></span>
+                    <span className="tx"><strong>{suggestion.elementName}</strong><p>{isManual ? "أُضيف يدويًا أثناء المراجعة" : suggestion.reason}</p></span>
                     <Glyph name={isSelected ? "check" : "empty"} size={24} />
                   </button>
                   {isSelected ? (
@@ -860,6 +911,7 @@ function ReviewInner() {
                       <div className="foot">
                         <span className={`badge ${isPrimary ? "" : "alt"}`}>{isPrimary ? "التصنيف الأساسي" : "شاهد مشترك"}</span>
                         {!isPrimary ? <button type="button" className="ath-text-btn" onClick={() => setPrimaryId(suggestion.elementId)}>اجعليه الأساسي</button> : null}
+                        {isManual ? <button type="button" className="ath-text-btn" onClick={() => removeManualClassification(suggestion.elementId)}>إزالة العنصر</button> : null}
                       </div>
                       {requirements.length ? (
                         <div style={{ padding: "6px 14px 14px" }}>
@@ -888,8 +940,22 @@ function ReviewInner() {
             })}
           </div>
         ) : (
-          <p className="ath-fine" style={{ marginTop: 10 }}>لم يجد أثري تصنيفًا موثقًا مناسبًا لهذا الشاهد.</p>
+          <p className="ath-fine" style={{ marginTop: 10 }}>لم يقترح التحليل عنصرًا لهذا الشاهد. اختاري العنصر المناسب من القائمة أدناه.</p>
         )}
+        {addableElements.length ? (
+          <details className="review-add-element" open={!suggestions.length} style={{ marginTop: 14, borderTop: "1px solid rgba(0,0,0,.08)", paddingTop: 12 }}>
+            <summary style={{ cursor: "pointer", fontWeight: 700, minHeight: 44, display: "flex", alignItems: "center" }}>إضافة عنصر آخر</summary>
+            <p className="ath-fine">يمكنك اختيار أي عنصر لم يقترحه التحليل؛ القرار النهائي في التصنيف لك.</p>
+            <div style={{ display: "grid", gap: 8, marginTop: 10 }}>
+              {addableElements.map((element) => (
+                <button key={element.id} type="button" className="ath-btn outline block" style={{ justifyContent: "flex-start", textAlign: "start", whiteSpace: "normal", lineHeight: 1.6 }} onClick={() => addManualClassification(element)}>
+                  {element.officialName}
+                </button>
+              ))}
+            </div>
+          </details>
+        ) : null}
+        {classificationNote ? <p className="ath-fine" role="status">{classificationNote}</p> : null}
       </Panel>
 
       <Panel icon={<Glyph name="docOutline" size={22} />} title="الصياغة المقترحة" sub="قابلة للتعديل">
