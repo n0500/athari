@@ -88,6 +88,8 @@ export type ShareRefreshResult = {
   shareId?: string;
   /** Drive access still to be withdrawn from files no longer shared. */
   revokePending?: boolean;
+  /** Files not included because Drive denied access or no longer contains them. */
+  failedFiles?: string[];
 };
 
 /**
@@ -115,7 +117,7 @@ export async function refreshPortfolioShare(
   // Read everything first. A failed read must never drop content from the link.
   const [all, profile, documents] = await Promise.all([
     listUserEvidence(uid),
-    getProfessionalProfile(uid).catch(() => null),
+    getProfessionalProfile(uid),
     getProfessionalDocuments(uid).then(orderedDocuments),
   ]);
 
@@ -138,7 +140,40 @@ export async function refreshPortfolioShare(
   const token = options.token ?? getStoredDriveToken();
   if (toPublish.length && !token) return { status: "needs_drive", shareId: current?.id };
 
-  const published = toPublish.length ? await publishPortfolioFiles(token!, toPublish, previous) : [];
+  const published: ShareDrivePermission[] = [];
+  const failedIds = new Set<string>();
+  try {
+    for (const fileId of toPublish) {
+      try {
+        published.push(...await publishPortfolioFiles(token!, [fileId], previous));
+      } catch (error) {
+        const code = error instanceof Error ? error.message : "";
+        // A single inaccessible or deleted file must not block an existing link.
+        // Authentication, rate limits and service failures still abort safely.
+        if (!current || !["DRIVE_ERROR_403", "DRIVE_ERROR_404"].includes(code)) throw error;
+        failedIds.add(fileId);
+      }
+    }
+  } catch (error) {
+    if (token) await revokePortfolioPermissions(token, newlyAddedPermissions(published, previous)).catch(() => undefined);
+    throw error;
+  }
+  const failedFiles = [...new Set([
+    ...evidence.flatMap((item) => item.attachments
+      .filter((attachment) => attachment.driveFileId && failedIds.has(attachment.driveFileId))
+      .map((attachment) => attachment.originalFileName || item.title || "مرفق")),
+    ...documents.filter((entry) => failedIds.has(entry.driveFileId))
+      .map((entry) => entry.originalFileName || entry.label || "وثيقة"),
+  ])];
+  const shareableEvidence = evidence.map((item) => ({
+    ...item,
+    attachments: item.attachments.filter((attachment) =>
+      !attachment.driveFileId || !failedIds.has(attachment.driveFileId) || alreadyShared.has(attachment.driveFileId)
+    ),
+  }));
+  const shareableDocuments = documents.filter((entry) =>
+    !failedIds.has(entry.driveFileId) || alreadyShared.has(entry.driveFileId)
+  );
   const publishedIds = new Set(published.map((entry) => entry.driveFileId));
   const kept = previous.filter(
     (entry) => wanted.has(entry.driveFileId) && !publishedIds.has(entry.driveFileId)
@@ -152,10 +187,10 @@ export async function refreshPortfolioShare(
       ownerDisplayName:
         profile?.fullName || options.fallbackName || current?.ownerDisplayName || "صاحبة الملف",
       academicYear: process.env.NEXT_PUBLIC_ATHARI_ACADEMIC_YEAR || "1448هـ",
-      evidence,
+      evidence: shareableEvidence,
       drivePermissions: [...kept, ...published, ...removed],
       ...(profile ? { professionalProfile: profile } : {}),
-      documents: documents.map((entry) => ({
+      documents: shareableDocuments.map((entry) => ({
         kind: entry.kind,
         label: entry.label,
         originalFileName: entry.originalFileName,
@@ -186,7 +221,7 @@ export async function refreshPortfolioShare(
     }
   }
 
-  return { status: "updated", shareId: share.id, revokePending };
+  return { status: "updated", shareId: share.id, revokePending, failedFiles };
 }
 
 /** Formal Arabic note for a refresh that could not reach the principal's link. */
@@ -200,7 +235,8 @@ export const SHARE_NEEDS_UPDATE_MESSAGE =
 export async function autoRefreshShare(uid: string, token?: string | null): Promise<string> {
   try {
     const result = await refreshPortfolioShare(uid, { token });
-    return result.status === "needs_drive" ? SHARE_NEEDS_UPDATE_MESSAGE : "";
+    return result.status === "needs_drive" || result.failedFiles?.length || result.revokePending
+      ? SHARE_NEEDS_UPDATE_MESSAGE : "";
   } catch {
     return SHARE_NEEDS_UPDATE_MESSAGE;
   }

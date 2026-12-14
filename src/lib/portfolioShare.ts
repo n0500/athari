@@ -5,6 +5,7 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
+  writeBatch,
 } from "firebase/firestore";
 import { requireDb } from "@/lib/firebase";
 import type { ProfessionalProfile } from "@/types/athari";
@@ -139,7 +140,9 @@ export async function createOrUpdatePortfolioShare(input: {
   const current = await getActivePortfolioShare(input.uid);
   const shareId = current?.id ?? randomToken();
 
-  await setDoc(doc(requireDb(), "publicShares", shareId), {
+  const db = requireDb();
+  const batch = writeBatch(db);
+  batch.set(doc(db, "publicShares", shareId), {
     ownerUid: input.uid,
     ownerDisplayName: input.ownerDisplayName || "صاحبة الملف",
     academicYear: input.academicYear,
@@ -154,8 +157,8 @@ export async function createOrUpdatePortfolioShare(input: {
     ...(current ? {} : { createdAt: serverTimestamp() }),
   });
 
-  await setDoc(
-    doc(requireDb(), "users", input.uid),
+  batch.set(
+    doc(db, "users", input.uid),
     {
       activePortfolioShareId: shareId,
       activePortfolioShareUpdatedAt: serverTimestamp(),
@@ -163,6 +166,7 @@ export async function createOrUpdatePortfolioShare(input: {
     { merge: true }
   );
 
+  await batch.commit();
   return { id: shareId };
 }
 
