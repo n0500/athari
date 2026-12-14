@@ -161,7 +161,8 @@ export default function PortfolioPage() {
       const result = await refreshPortfolioShare(user.uid, {
         token,
         create: true,
-        fullCheck: true,
+        // Only publish files not already recorded on the existing link.
+        fullCheck: false,
         fallbackName: user.displayName?.trim() || "",
       });
       if (!result.shareId) throw new Error("SHARE_NOT_SAVED");
@@ -171,14 +172,23 @@ export default function PortfolioPage() {
       setShareId(result.shareId);
       setSharePermissions(share?.drivePermissions ?? []);
       setShareUrl(url);
-      setSharePending(false);
-      await copyShareLink(url);
+      const failedFiles = result.failedFiles ?? [];
+      setSharePending(failedFiles.length > 0 || Boolean(result.revokePending));
+      if (failedFiles.length) {
+        setShareMessage(`تم تحديث المشاركة مع الاحتفاظ بالرابط الحالي. تعذرت مشاركة بعض المرفقات: ${failedFiles.join("، ")}. تحققي من صلاحياتها في Google Drive ثم أعيدي التحديث.`);
+      } else if (result.revokePending) {
+        setShareMessage("تم تحديث الرابط، لكن تعذر إلغاء بعض صلاحيات الملفات السابقة. أعيدي التحديث لإكمال الإجراء.");
+      } else {
+        await copyShareLink(url);
+      }
     } catch (caught) {
       const raw = caught instanceof Error ? caught.message : "UNKNOWN";
       setShareMessage(
         raw === "DRIVE_RECONNECT_REQUIRED"
           ? "يرجى تسجيل الدخول إلى Google ثم إعادة المحاولة."
-          : "تعذر حفظ المشاركة الآن، ولم يتغير رابط المشاركة الحالي."
+          : raw === "DRIVE_ERROR_403" || raw === "DRIVE_ERROR_404"
+            ? "تعذر الوصول إلى أحد ملفات Google Drive. تحققي من صلاحيات الملفات وأعيدي المحاولة؛ لم يتغير رابط المشاركة الحالي."
+            : "تعذر حفظ المشاركة الآن، ولم يتغير رابط المشاركة الحالي."
       );
     } finally {
       setShareBusy(false);
