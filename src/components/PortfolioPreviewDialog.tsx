@@ -14,14 +14,22 @@ export function PortfolioPreviewDialog({ onClose }: { onClose: () => void }) {
     const previousOverflow = document.body.style.overflow;
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     document.body.style.overflow = "hidden";
-    dialog.showModal();
+    if (typeof dialog.showModal !== "function") {
+      window.location.assign("/preview");
+      return () => { document.body.style.overflow = previousOverflow; };
+    }
+    try { if (!dialog.open) dialog.showModal(); }
+    catch {
+      window.location.assign("/preview");
+      return () => { document.body.style.overflow = previousOverflow; };
+    }
     const closeFromPreview = (event: MessageEvent) => {
       if (event.origin === window.location.origin && event.source === iframeRef.current?.contentWindow && event.data?.type === "athari-close-preview") onClose();
     };
     window.addEventListener("message", closeFromPreview);
     return () => {
       window.removeEventListener("message", closeFromPreview);
-      dialog.close();
+      if (dialog.open) dialog.close();
       document.body.style.overflow = previousOverflow;
       previousFocus?.focus({ preventScroll: true });
     };
@@ -38,6 +46,13 @@ export function PortfolioPreviewDialog({ onClose }: { onClose: () => void }) {
         onClose();
       }}
     >
+      <div className="portfolio-preview-toolbar">
+        <strong>معاينة ملف الأداء</strong>
+        <div className="portfolio-preview-actions">
+          <a href="/preview">فتح المعاينة مباشرة</a>
+          <button type="button" onClick={onClose}>إغلاق</button>
+        </div>
+      </div>
       <iframe ref={iframeRef} src="/preview?embedded=1" title="معاينة ملف الأداء" allow="web-share" />
     </dialog>
   );
