@@ -236,7 +236,10 @@
 /* ---------- «طباعة / حفظ PDF»: print the evidence report alone on A4 ---------- */
 @media print {
   @page { size: A4; margin: 14mm 14mm 16mm; }
-  body.print-evidence-report { background: #fff !important; }
+  body.print-evidence-report { background: #fff !important; overflow: visible !important; height: auto !important; }
+  html:has(body.print-evidence-report) { overflow: visible !important; height: auto !important; }
+  body.print-evidence-report > :not(.ev-report-backdrop),
+  body.print-evidence-report .no-print { display: none !important; }
   body.print-evidence-report .ath,
   body.print-evidence-report .share-viewer-backdrop,
   body.print-evidence-report .bottom-nav { display: none !important; }
