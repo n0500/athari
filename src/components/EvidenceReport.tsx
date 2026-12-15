@@ -85,6 +85,7 @@ export function EvidenceReport({
     document.body.style.overflow = "hidden";
     return () => {
       document.body.style.overflow = previous;
+      document.body.classList.remove("print-evidence-report");
     };
   }, []);
 
@@ -135,18 +136,54 @@ export function EvidenceReport({
       .then(async ([renderer, auth]) => {
         const images = await renderer.loadReportImages(item, auth.getStoredDriveToken());
         if (cancelled) return;
-        const blob = await renderer.createEvidencePdf({ item, meta, printedOn, images });
+        let blob: Blob;
+        try {
+          blob = await renderer.createEvidencePdf({ item, meta, printedOn, images });
+          if (!blob.size) throw new Error("EMPTY_EVIDENCE_PDF");
+        } catch (error) {
+          // A corrupt or unsupported Drive image must not prevent the report
+          // from being saved. Keep each attachment link in the retry.
+          if (cancelled || !images.some((image) => image.src)) throw error;
+          console.warn("Athari: retrying evidence PDF with linked image previews", error);
+          blob = await renderer.createEvidencePdf({ item, meta, printedOn, images: images.map(({ index }) => ({ index })) });
+          if (!blob.size) throw new Error("EMPTY_EVIDENCE_PDF");
+        }
         if (cancelled) return;
         const name = item.title.trim().replace(/[\\/:*?"<>|\u0000-\u001f]/g, "-").replace(/\.pdf$/i, "") || "شاهد";
         setPreparedPdf({ id: item.id, blob, name: `${name}.pdf` });
       })
-      .catch(() => { if (!cancelled) setExportError("تعذر تجهيز الملف. اضغطي تصدير PDF للمحاولة مرة أخرى."); })
+      .catch((error) => {
+        if (!cancelled) {
+          console.error("Athari: evidence PDF preparation failed", error);
+          setExportError("تعذر التصدير المباشر. يمكنك حفظ التقرير بصيغة PDF من نافذة الطباعة.");
+        }
+      })
       .finally(() => { if (!cancelled) setPreparingPdf(false); });
     return () => { cancelled = true; };
   }, [allowDownload, item, metaKey, printedOn, exportAttempt]);
 
+  function printReport() {
+    // Use the existing report-only A4 print layout. This is invoked directly
+    // from the tap so Safari can open its native print/share interface.
+    document.body.classList.add("print-evidence-report");
+    const cleanup = () => document.body.classList.remove("print-evidence-report");
+    window.addEventListener("afterprint", cleanup, { once: true });
+    try {
+      window.print();
+    } catch (error) {
+      window.removeEventListener("afterprint", cleanup);
+      cleanup();
+      console.error("Athari: native report print failed", error);
+      setExportError("تعذر فتح نافذة الطباعة. أعيدي المحاولة من متصفح Safari أو Chrome.");
+    }
+  }
+
   async function downloadPdf() {
-    if (!preparedPdf || preparedPdf.id !== item.id) { setExportAttempt((value) => value + 1); return; }
+    if (!preparedPdf || preparedPdf.id !== item.id) {
+      if (exportError) { printReport(); return; }
+      setExportAttempt((value) => value + 1);
+      return;
+    }
     const file = new File([preparedPdf.blob], preparedPdf.name, { type: "application/pdf" });
     try {
       if (navigator.canShare?.({ files: [file] }) && navigator.share) {
@@ -192,11 +229,11 @@ export function EvidenceReport({
           ) : <span className="ev-report-label">تقرير الشاهد</span>}
           {allowDownload ? (
             <button type="button" className="ev-report-pdf" onClick={downloadPdf} disabled={preparingPdf} aria-busy={preparingPdf}>
-              <Glyph name="download" size={17} />{preparingPdf ? "جاري تجهيز PDF…" : "تصدير PDF"}
+              <Glyph name="download" size={17} />{preparingPdf ? "جاري تجهيز PDF…" : exportError ? "حفظ PDF" : "تصدير PDF"}
             </button>
           ) : <span className="ev-report-spacer" />}
         </header>
-        {exportError ? <p className="no-print" role="alert" style={{ padding: 12, background: "#fff" }}>{exportError}</p> : null}
+        {exportError ? <p className="no-print" role="alert" style={{ padding: 12, background: "#fff" }}>{exportError} <button type="button" onClick={() => setExportAttempt((value) => value + 1)}>إعادة محاولة التصدير المباشر</button></p> : null}
 
         <div className="rp-paper">
           {/* Official letterhead: shown on screen and in print */}
