@@ -238,7 +238,7 @@ export default function PreviewPage() {
     <>
       {mode === "embedded" ? <button type="button" className="ath-preview-close" aria-label="إغلاق المعاينة" onClick={() => window.parent.postMessage({ type: "athari-close-preview" }, window.location.origin)}>×</button> : null}
       {mode === "page" ? (
-        <div className="ath no-print">
+        <div className="ath no-print" style={{ minHeight: 0 }}>
           <div className="ath-actions" style={{ padding: 16 }}>
             <a className="ath-btn outline fit" href="/portfolio">العودة إلى ملف الأداء</a>
             <a className="ath-btn outline fit" href="/preview?print=1">طباعة الملف</a>
