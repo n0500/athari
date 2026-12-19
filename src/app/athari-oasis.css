@@ -81,3 +81,22 @@ html[data-athari-theme="oasis"] .ath :is(.ath-panel,.ath-item,.ath-el,.ath-ev-ca
 }
 @media (prefers-reduced-motion:reduce) { html[data-athari-theme="oasis"] .ps *,html[data-athari-theme="oasis"] .ps *::before,html[data-athari-theme="oasis"] .ps *::after { animation:none!important; transition:none!important; } }
 @media print { html[data-athari-theme="oasis"] body,html[data-athari-theme="oasis"] .ath { background:#fff!important; } }
+
+/* Read-only portfolio and its element details. */
+@media screen {
+  html[data-athari-theme="oasis"] .ath-frame.is-wide .ps-embed button.ps-card-tile {
+    width:100%; min-width:0; cursor:pointer; font:inherit;
+  }
+  html[data-athari-theme="oasis"] .ath-frame.is-wide .ath-hero3 {
+    background:linear-gradient(120deg,#E7F0EA,#FFFDF8); color:var(--brand);
+    border:1px solid var(--line-strong); box-shadow:0 10px 28px rgba(60,40,10,.045);
+  }
+  html[data-athari-theme="oasis"] .ath-frame.is-wide :is(.sec-all-toggle,.sec-nav-btn.next) {
+    background:var(--brand); border-color:var(--brand); color:#fff;
+  }
+  html[data-athari-theme="oasis"] .ath-frame.is-wide :is(.sec-nav-btn.prev,.sec-nav-pos,.sec-view,.ath-pillw,.ath-pill3) {
+    background:var(--bg-warm); border-color:var(--line-strong); color:var(--brand);
+  }
+  html[data-athari-theme="oasis"] .ath-frame.is-wide .sec-nav-btn :is(small,strong) { color:inherit; }
+  html[data-athari-theme="oasis"] .ath-frame.is-wide .ps-embed ~ .idc .idc-head { display:none; }
+}

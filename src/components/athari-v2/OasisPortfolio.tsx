@@ -28,8 +28,8 @@ function FactIcon({ d }: { d: string }) {
 }
 
 /** «واحة»: the principal page's header (designed background, identity, facts) for the teacher's own portfolio page. */
-export function OasisHeader({ name, profile, covered, total, loading, showProgress = true, children }: {
-  name: string; profile?: ProfessionalProfile | null; covered: number; total: number; loading: boolean; showProgress?: boolean; children?: ReactNode;
+export function OasisHeader({ academicYear = YEAR, name, profile, covered, total, loading, showProgress = true, children }: {
+  academicYear?: string; name: string; profile?: ProfessionalProfile | null; covered: number; total: number; loading: boolean; showProgress?: boolean; children?: ReactNode;
 }) {
   const years = profile?.experience?.trim();
   const facts = [
@@ -48,7 +48,7 @@ export function OasisHeader({ name, profile, covered, total, loading, showProgre
             <img src="/athari-assets/moe-logo-t.png" alt="وزارة التعليم" />
             <span>المملكة العربية السعودية</span><span>وزارة التعليم</span>
           </div>
-          <p className="ps-year">ملف الأداء المهني للعام الدراسي {YEAR}</p>
+          <p className="ps-year">ملف الأداء المهني للعام الدراسي {academicYear}</p>
           <h1 className="ps-name">{name}</h1>
           <div className="ps-role">{profile?.professionalRank ? <span className="ps-rank">{profile.professionalRank}</span> : null}{role ? <span>{role}</span> : null}</div>
           {showProgress ? <p className="ps-embed-progress">{loading ? "جارٍ تحميل الملف…" : `العناصر الموثّقة: ${covered} من أصل ${total}`}</p> : null}

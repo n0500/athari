@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { OasisHeader } from "@/components/athari-v2/OasisPortfolio";
+import { useAthariTheme } from "@/components/athari-theme/ThemeRuntime";
 import { Scene } from "@/components/athari-ui/Art";
 import {
   AthShell,
@@ -71,6 +73,7 @@ export function PortfolioPresentation({
   allowDownload?: boolean;
   onRetry?: () => void;
 }) {
+  const oasis = useAthariTheme() === "oasis";
   const share = useMemo(
     () => sourceShare ? { ...sourceShare, evidence: sourceShare.evidence.map(presentableEvidence) } : null,
     [sourceShare]
@@ -312,16 +315,32 @@ export function PortfolioPresentation({
           </div>
         ) : (
           <>
-            <PortfolioHero
-              year={share.academicYear}
-              name={share.professionalProfile?.fullName || share.ownerDisplayName}
-              evidenceCount={share.evidence.length}
-              covered={covered}
-              total={total}
-              browse={{ onClick: () => document.getElementById("evaluation-elements")?.scrollIntoView({ behavior: "smooth" }) }}
-              browseLabel="استعراض عناصر التقييم"
-              showCoverage={false}
-            />
+            {oasis ? (
+              <OasisHeader
+                academicYear={share.academicYear}
+                name={share.professionalProfile?.fullName || share.ownerDisplayName}
+                profile={share.professionalProfile}
+                covered={covered}
+                total={total}
+                loading={loading}
+                showProgress={false}
+              >
+                <button type="button" className="ath-btn primary no-print" onClick={() => document.getElementById("evaluation-elements")?.scrollIntoView({ block: "start" })}>
+                  استعراض عناصر التقييم
+                </button>
+              </OasisHeader>
+            ) : (
+              <PortfolioHero
+                year={share.academicYear}
+                name={share.professionalProfile?.fullName || share.ownerDisplayName}
+                evidenceCount={share.evidence.length}
+                covered={covered}
+                total={total}
+                browse={{ onClick: () => document.getElementById("evaluation-elements")?.scrollIntoView({ behavior: "smooth" }) }}
+                browseLabel="استعراض عناصر التقييم"
+                showCoverage={false}
+              />
+            )}
 
             <ProfessionalIdentityCard
               profile={share.professionalProfile}
@@ -345,10 +364,20 @@ export function PortfolioPresentation({
             <div id="evaluation-elements">
               <SectionHead icon={<Glyph name="bars" />} title="عناصر التقييم" side={<CountChip total={covered} />} />
             </div>
-            <ElementGrid
-              elements={elementSummaries}
-              tapFor={(id) => ({ onClick: () => { setActiveElementId(id); window.scrollTo({ top: 0 }); } })}
-            />
+            {oasis ? (
+              <div className="ps ps-embed">
+                <div className="ps-grid ps-embed-grid">
+                  {elementSummaries.map(({ id, name, count }) => (
+                    <button key={id} type="button" className="ps-card-tile" onClick={() => goToElement(id)}>
+                      <img src={`/athari-assets/principal/card-${id}.jpg`} alt={name} loading="lazy" />
+                      <span className="ps-card-tile-btn">عرض الشواهد ({count})</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <ElementGrid elements={elementSummaries} tapFor={(id) => ({ onClick: () => goToElement(id) })} />
+            )}
 
             <div id="approved-evidence">
               <SectionHead
