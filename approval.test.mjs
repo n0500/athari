@@ -8,6 +8,7 @@ try {
  await assertSucceeds(setDoc(doc(a,share),{ownerUid:'teacher',active:true,updatedAt:serverTimestamp()}));
  const version=(await assertSucceeds(getDoc(doc(b,share)))).data().updatedAt;
  const request={key:secret,version}, approval={name:'اسم تجريبي',version,consent:true,signedAt:serverTimestamp()};
+ await assertFails(updateDoc(doc(b,share),{updatedAt:serverTimestamp(),active:false}));
  await assertFails(setDoc(doc(b,link),request));
  await assertSucceeds(setDoc(doc(a,link),request));
  await assertFails(getDoc(doc(b,link)));
