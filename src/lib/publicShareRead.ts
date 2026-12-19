@@ -1,3 +1,5 @@
+import { Timestamp } from "firebase/firestore";
+
 type RestValue = {
   nullValue?: null;
   stringValue?: string;
@@ -42,7 +44,14 @@ export async function readPublicShareDocument(projectId: string, token: string, 
     if (!response.ok) throw new Error("PUBLIC_SHARE_READ_FAILED");
     const document = await response.json() as { fields?: Record<string, RestValue> };
     if (!document.fields) throw new Error("INVALID_PUBLIC_SHARE_RESPONSE");
-    return decodeFields(document.fields);
+    const fields = decodeFields(document.fields);
+    // Preserve Firestore sub-millisecond precision for version-bound approvals.
+    const time = fields.updatedAt;
+    if (typeof time === "string") {
+      const nanos = (time.match(/\.(\d+)Z$/)?.[1] ?? "").padEnd(9, "0");
+      fields.updatedAt = new Timestamp(Math.floor(Date.parse(time) / 1000), Number(nanos));
+    }
+    return fields;
   } finally {
     clearTimeout(timeout);
   }

@@ -44,14 +44,51 @@ service cloud.firestore {
 
       allow create: if signedIn() &&
         request.resource.data.ownerUid == request.auth.uid &&
-        request.resource.data.active == true;
+        request.resource.data.active == true && request.resource.data.updatedAt == request.time;
 
       allow update: if signedIn() &&
         resource.data.ownerUid == request.auth.uid &&
-        request.resource.data.ownerUid == resource.data.ownerUid;
+        request.resource.data.ownerUid == resource.data.ownerUid &&
+        request.resource.data.updatedAt == request.time;
 
       allow delete: if signedIn() &&
         resource.data.ownerUid == request.auth.uid;
+
+      // Only the owner can discover the current invitation. Never include its key in publicShares.
+      function portfolio() {
+        return get(/databases/$(database)/documents/publicShares/$(shareId)).data;
+      }
+      function owner() { return owns(portfolio().ownerUid); }
+      function invite() {
+        return get(/databases/$(database)/documents/publicShares/$(shareId)/private/approval).data;
+      }
+      function current(key) {
+        return portfolio().active == true && key.matches('[0-9a-f]{48}') &&
+          invite().key == key && invite().version == portfolio().updatedAt;
+      }
+      match /private/approval {
+        allow get: if owner();
+        allow create, update: if owner() && portfolio().active == true &&
+          request.resource.data.keys().hasOnly(['key', 'version']) &&
+          request.resource.data.key.matches('[0-9a-f]{48}') &&
+          request.resource.data.version == portfolio().updatedAt &&
+          (!exists(/databases/$(database)/documents/publicShares/$(shareId)/private/approval) ||
+            resource.data.version != portfolio().updatedAt);
+        allow delete: if owner() &&
+          !exists(/databases/$(database)/documents/publicShares/$(shareId)/receipts/$(resource.data.key));
+      }
+      match /receipts/{key} {
+        allow get: if owner() || current(key);
+        allow list: if owner();
+        allow create: if current(key) &&
+          request.resource.data.keys().hasOnly(['name', 'version', 'signedAt', 'consent']) &&
+          request.resource.data.name is string &&
+          request.resource.data.name.size() >= 3 && request.resource.data.name.size() <= 80 &&
+          request.resource.data.name.matches('.*[^\\s].*') &&
+          request.resource.data.consent == true &&
+          request.resource.data.version == portfolio().updatedAt &&
+          request.resource.data.signedAt == request.time;
+      }
     }
 
     match /frameworks/{frameworkId} {

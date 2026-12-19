@@ -56,6 +56,7 @@ export type PortfolioShare = {
   ownerDisplayName: string;
   academicYear: string;
   active: boolean;
+  version?: import('firebase/firestore').Timestamp;
   evidence: ShareEvidence[];
   drivePermissions: ShareDrivePermission[];
   professionalProfile?: ProfessionalProfile;
@@ -77,7 +78,7 @@ function normalizeShareDocuments(value: unknown): ShareDocument[] {
     .slice(0, 10);
 }
 
-function randomToken() {
+export function randomToken() {
   const bytes = new Uint8Array(24);
   crypto.getRandomValues(bytes);
   return Array.from(bytes)
@@ -100,6 +101,7 @@ function normalizeShare(id: string, value: unknown): PortfolioShare | null {
     academicYear:
       typeof raw.academicYear === "string" ? raw.academicYear : "",
     active: raw.active === true,
+    version: raw.updatedAt as PortfolioShare['version'],
     evidence: Array.isArray(raw.evidence)
       ? (raw.evidence as ShareEvidence[])
       : [],

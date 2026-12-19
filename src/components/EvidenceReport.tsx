@@ -28,6 +28,7 @@ export type ReportMeta = {
   school?: string;
   department?: string;
   principalName?: string;
+  approval?: { name: string; date: string };
   academicYear?: string;
   specialization?: string;
   rank?: string;
@@ -380,7 +381,7 @@ export function EvidenceReport({
             </thead>
             <tbody>
               <tr><td><strong>{meta.ownerName || "—"}</strong></td><td><strong>{meta.principalName || "—"}</strong></td></tr>
-              <tr><td className="rp-sign-space">التوقيع</td><td className="rp-sign-space">التوقيع والختم</td></tr>
+              <tr><td className="rp-sign-space">التوقيع</td><td className="rp-sign-space">{meta.approval ? "اعتماد بالاسم عبر الرابط · " + meta.approval.date : "التوقيع والختم"}</td></tr>
             </tbody>
           </table>
 
