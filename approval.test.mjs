@@ -1,0 +1,33 @@
+import {initializeTestEnvironment, assertFails, assertSucceeds} from '@firebase/rules-unit-testing';
+import {doc,setDoc,getDoc,deleteDoc,updateDoc,serverTimestamp,getDocs,collection} from 'firebase/firestore';
+import {readFileSync} from 'node:fs';
+const env=await initializeTestEnvironment({projectId:'demo-athari',firestore:{rules:readFileSync('firestore.rules','utf8')}});
+try {
+ const a=env.authenticatedContext('teacher').firestore(), b=env.unauthenticatedContext().firestore();
+ const share='publicShares/test', link=share+'/private/approval', secret='a'.repeat(48), sig=share+'/receipts/'+secret;
+ await assertSucceeds(setDoc(doc(a,share),{ownerUid:'teacher',active:true,updatedAt:serverTimestamp()}));
+ const version=(await assertSucceeds(getDoc(doc(b,share)))).data().updatedAt;
+ const request={key:secret,version}, approval={name:'اسم تجريبي',version,consent:true,signedAt:serverTimestamp()};
+ await assertFails(setDoc(doc(b,link),request));
+ await assertSucceeds(setDoc(doc(a,link),request));
+ await assertFails(getDoc(doc(b,link)));
+ await assertFails(getDocs(collection(b,share+'/receipts')));
+ await assertFails(setDoc(doc(b,share+'/receipts/'+'b'.repeat(48)),approval));
+ await assertFails(setDoc(doc(b,sig),{...approval,consent:false}));
+ await assertSucceeds(deleteDoc(doc(a,link)));
+ await assertFails(setDoc(doc(b,sig),approval));
+ await assertSucceeds(setDoc(doc(a,link),request));
+ await assertSucceeds(getDoc(doc(b,sig)));
+ await assertSucceeds(setDoc(doc(b,sig),approval));
+ await assertFails(setDoc(doc(b,sig),approval));
+ await assertFails(deleteDoc(doc(a,link)));
+ await assertFails(deleteDoc(doc(a,sig)));
+ await assertSucceeds(updateDoc(doc(a,share),{updatedAt:serverTimestamp()}));
+ await assertFails(getDoc(doc(b,sig)));
+ await assertSucceeds(getDoc(doc(a,sig)));
+ const next=(await getDoc(doc(a,share))).data().updatedAt;
+ await assertSucceeds(setDoc(doc(a,link),{key:'c'.repeat(48),version:next}));
+ await assertSucceeds(updateDoc(doc(a,share),{active:false,updatedAt:serverTimestamp()}));
+ await assertFails(setDoc(doc(b,share+'/receipts/'+'c'.repeat(48)),{...approval,version:next}));
+ console.log('PASS approval rules');
+} finally {await env.cleanup()}
