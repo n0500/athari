@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { PortfolioApproval } from "@/components/PortfolioApproval";
+import type { Approval } from "@/lib/portfolioApproval";
 import { OasisHeader } from "@/components/athari-v2/OasisPortfolio";
 import { useAthariTheme } from "@/components/athari-theme/ThemeRuntime";
 import { Scene } from "@/components/athari-ui/Art";
@@ -73,6 +75,7 @@ export function PortfolioPresentation({
   allowDownload?: boolean;
   onRetry?: () => void;
 }) {
+  const [approval, setApproval] = useState<Approval | null>(null);
   const oasis = useAthariTheme() === "oasis";
   const share = useMemo(
     () => sourceShare ? { ...sourceShare, evidence: sourceShare.evidence.map(presentableEvidence) } : null,
@@ -236,6 +239,9 @@ export function PortfolioPresentation({
         accountHref={null}
         back={activeGroup ? { onClick: () => setActiveElementId(null) } : undefined}
       >
+        <div style={{ display: activeGroup ? "none" : "contents" }}>
+          <PortfolioApproval key={share.id + ":" + share.version?.toString()} share={share} owner={allowDownload} onSigned={setApproval} />
+        </div>
         {activeGroup ? (
           <div className="ath-view-in" key={activeGroup.element.id}>
             <ElementDetail
@@ -418,7 +424,8 @@ export function PortfolioPresentation({
             ministry: share.professionalProfile?.employer || "",
             school: share.professionalProfile?.school || "",
             department: share.professionalProfile?.educationDepartment || "",
-            principalName: share.professionalProfile?.principalName || "",
+            approval: approval ?? undefined,
+            principalName: approval?.name || share.professionalProfile?.principalName || "",
             specialization: share.professionalProfile?.specialization || "",
             rank: share.professionalProfile?.professionalRank || "",
             academicYear: share.academicYear,

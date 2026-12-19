@@ -32,6 +32,7 @@ import { OFFICIAL_TEACHER_FRAMEWORK_V2 } from "@/data/official-teacher-framework
 import { MANDATORY_REQUIREMENT_COUNT } from "@/data/mandatory-requirements";
 import { EvidenceRecord, ProfessionalProfile } from "@/types/athari";
 import { useAthariTheme } from "@/components/athari-theme/ThemeRuntime";
+import { ApprovalDelivery } from "@/components/ApprovalDelivery";
 import { OasisHeader, OasisElementCards } from "@/components/athari-v2/OasisPortfolio";
 
 export default function PortfolioPage() {
@@ -41,6 +42,8 @@ export default function PortfolioPage() {
   const [professionalProfile, setProfessionalProfile] = useState<ProfessionalProfile | null>(null);
   const [loading, setLoading] = useState(firebaseConfigured);
   const [error, setError] = useState("");
+  const [approvalMode, setApprovalMode] = useState(false);
+  const [shareGeneration, setShareGeneration] = useState(0);
   const [shareBusy, setShareBusy] = useState(false);
   const [shareUrl, setShareUrl] = useState("");
   const [shareId, setShareId] = useState("");
@@ -73,6 +76,10 @@ export default function PortfolioPage() {
 
     return onAuthStateChanged(requireAuth(), async (nextUser) => {
       setUser(nextUser);
+      setApprovalMode(false);
+      setShareUrl("");
+      setShareId("");
+      setShareMessage("");
       if (!nextUser) {
         setItems([]);
         setLoading(false);
@@ -148,7 +155,7 @@ export default function PortfolioPage() {
 
     const ok = window.confirm(
       shareUrl
-        ? "تحديث مشاركة ملف الأداء بالشواهد المعتمدة والوثائق المهنية الحالية؟"
+        ? "تحديث مشاركة ملف الأداء؟ ستحتاج النسخة المحدّثة إلى طلب اعتماد جديد. احفظي التقارير الموقّعة قبل التحديث."
         : "إنشاء رابط لمشاركة ملف الأداء؟ يعرض الرابط الهوية المهنية والشواهد المعتمدة وجميع الوثائق المهنية الحالية دون الوصول إلى بقية ملفاتك."
     );
     if (!ok) return;
@@ -172,6 +179,7 @@ export default function PortfolioPage() {
       setShareId(result.shareId);
       setSharePermissions(share?.drivePermissions ?? []);
       setShareUrl(url);
+      setShareGeneration(n => n + 1);
       const failedFiles = result.failedFiles ?? [];
       setSharePending(failedFiles.length > 0 || Boolean(result.revokePending));
       if (failedFiles.length) {
@@ -179,7 +187,8 @@ export default function PortfolioPage() {
       } else if (result.revokePending) {
         setShareMessage("تم تحديث الرابط، لكن تعذر إلغاء بعض صلاحيات الملفات السابقة. أعيدي التحديث لإكمال الإجراء.");
       } else {
-        await copyShareLink(url);
+        if (approvalMode) setShareMessage("الملف جاهز. أنشئي رابط الاعتماد الخاص بالمديرة.");
+        else await copyShareLink(url);
       }
     } catch (caught) {
       const raw = caught instanceof Error ? caught.message : "UNKNOWN";
@@ -199,7 +208,7 @@ export default function PortfolioPage() {
     if (!user || !shareId) return;
 
     const ok = window.confirm(
-      "إيقاف مشاركة ملف الأداء؟ يتوقف الرابط فورًا، ولا تُحذف ملفاتك."
+      "إيقاف مشاركة ملف الأداء؟ سيتوقف رابط الاطلاع ورابط الاعتماد. احفظي التقارير الموقّعة أولًا."
     );
     if (!ok) return;
 
@@ -311,18 +320,29 @@ export default function PortfolioPage() {
             <span className={`v7-share-status ${shareUrl ? "on" : "off"}`}>{shareUrl ? "مفعّلة" : "غير مفعّلة"}</span>
           </div>
           <div className="ath-share-body">
+            <fieldset disabled={shareBusy} style={{display:"grid",gap:12,border:0,padding:0,margin:"12px 0"}}>
+              <legend style={{fontWeight:700,marginBottom:8}}>طريقة الإرسال</legend>
+              {[false,true].map(mode => (
+                <label key={String(mode)} style={{display:"flex",alignItems:"center",gap:8,cursor:"pointer"}}>
+                  <input type="radio" name="delivery" style={{width:20,height:20,accentColor:"var(--brand)"}} checked={approvalMode === mode} onChange={() => {setApprovalMode(mode); setShareMessage("");}} />
+                  {mode ? "إرسال للاطلاع والاعتماد" : "إرسال للاطلاع فقط"}
+                </label>
+              ))}
+            </fieldset>
+            {approvalMode && <p className="ath-fine">رابط خاص للاعتماد مرة واحدة دون تسجيل دخول. أرسليه للمديرة وحدها، فكل من يملكه يستطيع التوقيع باسم يكتبه. أي تحديث للملف يتطلب اعتمادًا جديدًا.</p>}
             {shareUrl ? (
               <>
-                <a className="ath-share-url" href={shareUrl} target="_blank" rel="noreferrer"><span>{shareUrl}</span></a>
+                {approvalMode ? <ApprovalDelivery key={shareId + ":" + shareGeneration} id={shareId} url={shareUrl} copy={copyShareLink} disabled={shareBusy || sharePending} /> :
+                <a className="ath-share-url" href={shareUrl} target="_blank" rel="noreferrer"><span>{shareUrl}</span></a>}
                 <div className="ath-actions">
-                  <button type="button" className="ath-btn primary" onClick={() => copyShareLink(shareUrl)}><Icon name="copy" size={17} /> نسخ الرابط</button>
+                  {!approvalMode && <button type="button" className="ath-btn primary" onClick={() => copyShareLink(shareUrl)}><Icon name="copy" size={17} /> نسخ رابط الاطلاع</button>}
                   <button type="button" className="ath-btn outline" onClick={createShare} disabled={shareBusy || !items.length}>{shareBusy ? "جاري التحديث…" : "تحديث المشاركة"}</button>
                 </div>
                 <p className="ath-fine">تتحدّث المشاركة تلقائيًا عند اعتماد شاهد أو تعديله، أو تعديل الهوية المهنية أو الوثائق المهنية. استخدمي «تحديث المشاركة» عند ظهور تنبيه بذلك فقط.</p>
                 <button type="button" className="ath-btn danger" onClick={revokeShare} disabled={shareBusy}>إيقاف المشاركة</button>
               </>
             ) : (
-              <button type="button" className="ath-btn primary" onClick={createShare} disabled={shareBusy || !items.length}><Icon name="share" size={18} /> {shareBusy ? "جاري الإنشاء…" : "إنشاء رابط المشاركة"}</button>
+              <button type="button" className="ath-btn primary" onClick={createShare} disabled={shareBusy || !items.length}><Icon name="share" size={18} /> {shareBusy ? "جاري الإنشاء…" : approvalMode ? "تجهيز الملف للاعتماد" : "إنشاء رابط المشاركة"}</button>
             )}
             {!items.length && !loading ? <p className="ath-fine">تُتاح المشاركة بعد اعتماد شاهد واحد على الأقل.</p> : null}
             {shareMessage ? <Notice>{shareMessage}</Notice> : null}
