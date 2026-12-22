@@ -276,6 +276,7 @@ export function PortfolioPresentation({
               evidenceList={
                 <EvidenceCards
                   items={activeGroup.evidence}
+                  ownerUid={allowDownload ? share.ownerUid : undefined}
                   element={activeGroup.element.id}
                   requirements={activeDocumented}
                   report={setReport}
@@ -410,9 +411,14 @@ export function PortfolioPresentation({
             <p className="ath-footnote">أثري · مشاركة ملف الأداء · للعرض فقط</p>
           </>
         )}
+        {activeGroup && !report && !viewer && (
+          <div className="ev-tools no-print" style={{justifyContent:"center"}}>
+            <button className="sec-all-toggle" type="button" onClick={() => window.scrollTo({top:0})}>أعلى الصفحة ↑</button>
+          </div>
+        )}
       </AthShell>
 
-      {report || viewer ? null : <BackToTop />}
+      {report || viewer || activeGroup ? null : <BackToTop />}
 
       {report ? (
         <EvidenceReport

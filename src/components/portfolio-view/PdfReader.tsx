@@ -3,31 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { openPdfium } from "./openPdfium";
 
 type Book = Awaited<ReturnType<typeof openPdfium>>;
-const limit = 30 * 1024 * 1024;
-async function readPublicPdf(id: string, signal: AbortSignal) {
-
-  const key = process.env.NEXT_PUBLIC_GOOGLE_PICKER_API_KEY;
-  if (!key || !/^[\w-]+$/.test(id)) throw Error();
-  const response = await fetch("https://www.googleapis.com/drive/v3/files/" + id + "?alt=media", {
-    signal, credentials:"omit", cache:"no-store", headers:{"X-Goog-Api-Key":key}
-  });
-  if (!response.ok || !response.body || Number(response.headers.get("content-length")) > limit) throw Error();
-  const reader = response.body.getReader();
-  const parts:BlobPart[] = [];
-  let size = 0;
-  while (true) {
-    const chunk = await reader.read();
-    if (chunk.done) break;
-    size += chunk.value.byteLength;
-    if (size > limit) { await reader.cancel(); throw Error(); }
-    parts.push(new Uint8Array(chunk.value));
-  }
-  const file = new File(parts,"preview.pdf",{type:"application/pdf"});
-  if (!(await file.slice(0,1024).text()).includes("%PDF-")) throw Error();
-  return file;
-}
-
-export function PdfReader({ id, fallback }: { id:string; fallback:React.ReactNode }) {
+export function PdfReader({ file, fallback }: { file:File; fallback:React.ReactNode }) {
   const [failed, fail] = useState(false);
   const [book,setBook] = useState<Book>();
   const [page,select] = useState(0);
@@ -45,7 +21,6 @@ export function PdfReader({ id, fallback }: { id:string; fallback:React.ReactNod
     let active:Book|undefined;
     const timer = setTimeout(()=>controller.abort(),15000);
     (async()=>{
-      const file=await readPublicPdf(id,controller.signal);
       const {openPdfium}=await import("./openPdfium");
       if(controller.signal.aborted) throw Error();
       const pdf=await openPdfium(file);
@@ -55,7 +30,7 @@ export function PdfReader({ id, fallback }: { id:string; fallback:React.ReactNod
     })().catch(()=>{if(!cancelled) fail(true);}).finally(()=>clearTimeout(timer));
     let cancelled=false;
     return ()=>{cancelled=true;clearTimeout(timer);controller.abort();if(active) void queue.current.then(()=>active?.close());};
-  },[id]);
+  },[file]);
   useEffect(()=>{
     if (!book || failed) return;
     let stopped=false;

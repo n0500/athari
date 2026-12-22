@@ -5,6 +5,9 @@ import { attachmentKind, attachmentTitle } from "@/lib/attachmentDisplay";
 import { excellenceIndicatorsFor } from "@/lib/excellenceIndicators";
 import { Glyph } from "@/components/athari-ui/Ui";
 import { PdfReader } from "./PdfReader";
+import { driveMedia } from "./driveMedia";
+import { getStoredDriveToken } from "@/lib/auth";
+import { firebaseConfigured, requireAuth } from "@/lib/firebase";
 import "./evidence-cards.css";
 
 function driveThumbnailUrl(id:string,width:number){
@@ -18,6 +21,7 @@ type Props = {
   requirements:{id:string;label:string}[];
   element:string;
   owner:string;
+  ownerUid?:string;
   report:(item:ShareEvidence)=>void;
   previous:React.ReactNode;
 };
@@ -37,9 +41,52 @@ function Cover({file}:{file?:ShareAttachment}){
   </span>;
 }
 
-function Media({file,title}:{file:ShareAttachment;title:string}){
+function Preview({file,title,ownerUid}:{file:ShareAttachment;title:string;ownerUid?:string}){
+  const [attempt,retry]=useState(0);
+  const [data,setData]=useState<File|{src:string;type:string}|null>();
+  const [broken,setBroken]=useState(false);
   const id=file.driveFileId||"";
-  const [failed,setFailed]=useState(false);
+  useEffect(()=>{
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),20000);
+    let mounted=true;
+    let objectUrl="";
+    const ownerToken=ownerUid?()=>firebaseConfigured&&requireAuth().currentUser?.uid===ownerUid
+      ?getStoredDriveToken():null:undefined;
+    setBroken(false);
+    setData(undefined);
+    driveMedia(id,file.mimeType,controller.signal,ownerToken).then(media=>{
+      if(!mounted) return;
+      if(typeof media==="string") setData({src:media,type:"image"});
+      else if(media.type==="application/pdf") setData(media);
+      else {
+        objectUrl=URL.createObjectURL(media);
+        setData({src:objectUrl,type:media.type});
+      }
+    }).catch(()=>{if(mounted) setData(null);}).finally(()=>clearTimeout(timer));
+    return ()=>{
+      mounted=false;
+      clearTimeout(timer);
+      controller.abort();
+      if(objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  },[id,file.mimeType,attempt,ownerUid]);
+  const fallback=broken?<div className="ev-unavailable">
+    <Glyph name="docOutline" size={28}/>
+    <strong>{file.originalFileName||kind(file)}</strong>
+    <span>تعذّرت المعاينة هنا</span>
+    <button type="button" onClick={()=>retry(n=>n+1)}>إعادة المحاولة</button>
+  </div>:<img className="ev-photo" src={driveThumbnailUrl(id,1600)} referrerPolicy="no-referrer"
+    alt={title} onError={()=>setBroken(true)}/>;
+  if(data===undefined) return <div className="ev-wait" role="status">جارٍ تحميل المرفق…</div>;
+  if(!data) return fallback;
+  if(data instanceof File) return <PdfReader file={data} fallback={fallback}/>;
+  if(data.type.startsWith("video/")) return <video playsInline controls className="ev-photo" src={data.src} onError={()=>setData(null)}/>;
+  if(data.type.startsWith("audio/")) return <audio controls style={{width:"100%"}} src={data.src} onError={()=>setData(null)}/>;
+  return <img className="ev-photo" src={data.src} alt={title} referrerPolicy="no-referrer" onError={()=>setData(null)}/>;
+}
+
+function Media({file,title,ownerUid}:{file:ShareAttachment;title:string;ownerUid?:string}){
   const url=source(file);
   const visible=useRef<HTMLDivElement>(null);
   const [near,setNear]=useState(false);
@@ -51,9 +98,9 @@ function Media({file,title}:{file:ShareAttachment;title:string}){
     observer.observe(node);
     return ()=>observer.disconnect();
   },[]);
-  const frame=id?<iframe loading="lazy" title={title} allowFullScreen referrerPolicy="no-referrer" src={"https://drive.google.com/file/d/"+encodeURIComponent(id)+"/preview"}/>:<div className="ev-wait">{"المعاينة غير متاحة هنا."}</div>;
-  return <div ref={visible}>{url&&kind(file)==="PDF"?near?<PdfReader id={id} fallback={frame}/>:<Cover file={file}/>:
-    url&&kind(file)==="صورة"&&!failed?<img loading="lazy" className="ev-photo" alt={title} referrerPolicy="no-referrer" onError={()=>setFailed(true)} src={driveThumbnailUrl(id,2000)}/>:frame}
+  return <div ref={visible}>
+    {!url?<div className="ev-unavailable">لا يوجد رابط لهذا المرفق</div>:near?
+      <Preview file={file} title={title} ownerUid={ownerUid}/>:<Cover file={file}/>}
     {url&&<a className="ev-source" href={url} target="_blank" rel="noopener noreferrer">{"فتح الملف الأصلي"} ↗</a>}
   </div>;
 }
@@ -86,11 +133,11 @@ function Detail({item,props,labels}:{item:ShareEvidence;props:Props;labels:strin
     </header>
     <div className={file?"ev-two":""}>
       {file&&<div className="ev-media">
-        <Media key={index} file={file} title={item.title}/>
+        <Media key={index+":"+(file.driveFileId||"")} ownerUid={props.ownerUid} file={file} title={item.title}/>
         {item.attachments.length>1&&<div className="ev-strip">{item.attachments.map((f,i)=>
           <button type="button" key={i} aria-current={i===index} onClick={()=>choose(i)}
             aria-label={attachmentTitle(f.originalFileName||"",props.owner,i)}>
-            <Cover file={f}/>
+            <Cover file={f}/><span>{kind(f)} {i+1}</span>
           </button>)}</div>}
       </div>}
       <aside className="ev-info">
