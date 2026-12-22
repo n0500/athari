@@ -1,3 +1,5 @@
+import { doc, getDocFromServer, updateDoc } from "firebase/firestore";
+import { requireDb } from "@/lib/firebase";
 import { getStoredDriveToken } from "@/lib/auth";
 import {
   newlyAddedPermissions,
@@ -92,6 +94,29 @@ export type ShareRefreshResult = {
   failedFiles?: string[];
 };
 
+type WithAccess = EvidenceRecord & { approvalAccess?: ShareDrivePermission[] };
+
+// A teacher may approve evidence long before creating a portfolio link.
+// Keep provenance on the private record so a later revocation respects existing grants.
+async function publishBeforeShare(uid:string, id:string, token?:string|null):Promise<ShareRefreshResult> {
+  const ref = doc(requireDb(), "evidence", id);
+  const snapshot = await getDocFromServer(ref);
+  const item = snapshot.data() as WithAccess | undefined;
+  if (!item || item.ownerUid !== uid || item.status !== "approved") throw Error("NOT_APPROVED");
+  const ids = attachmentsFor(item).flatMap(a => a.driveFileId ? [a.driveFileId] : []);
+  if (!ids.length) return { status:"no_share" };
+  if (!token) return { status:"needs_drive" };
+  const prior = item.approvalAccess ?? [];
+  const access = await publishPortfolioFiles(token, ids, prior);
+  try {
+    await updateDoc(ref, { approvalAccess: access });
+  } catch (error) {
+    await revokePortfolioPermissions(token, newlyAddedPermissions(access,prior)).catch(()=>undefined);
+    throw error;
+  }
+  return { status:"no_share" };
+}
+
 /**
  * Rebuilds the principal's shared copy from the current approved evidence,
  * professional identity and professional documents.
@@ -108,11 +133,15 @@ export async function refreshPortfolioShare(
     token?: string | null;
     create?: boolean;
     fullCheck?: boolean;
+    approvedId?: string;
     fallbackName?: string;
   } = {}
 ): Promise<ShareRefreshResult> {
   const current = await getActivePortfolioShare(uid);
-  if (!current && !options.create) return { status: "no_share" };
+  if (!current && !options.create) {
+    if (options.approvedId) return publishBeforeShare(uid, options.approvedId, options.token ?? getStoredDriveToken());
+    return { status: "no_share" };
+  }
 
   // Read everything first. A failed read must never drop content from the link.
   const [all, profile, documents] = await Promise.all([
@@ -122,6 +151,9 @@ export async function refreshPortfolioShare(
   ]);
 
   const approved: EvidenceRecord[] = all.filter((item) => item.status === "approved");
+  const target = approved.find(item => item.id === options.approvedId);
+  if (options.approvedId && !target) throw Error("NOT_APPROVED");
+  const verify = new Set(target ? attachmentsFor(target).map(a => a.driveFileId) : []);
   const evidence = shareEvidenceFor(approved);
   const fileIds: string[] = [
     ...new Set<string>(
@@ -135,7 +167,9 @@ export async function refreshPortfolioShare(
 
   const previous: ShareDrivePermission[] = current?.drivePermissions ?? [];
   const alreadyShared = new Set(previous.map((entry) => entry.driveFileId));
-  const toPublish = options.fullCheck ? fileIds : fileIds.filter((id) => !alreadyShared.has(id));
+  const tracked = [...previous, ...approved.flatMap(item => (item as WithAccess).approvalAccess ?? [])];
+  const toPublish = options.fullCheck || options.create ? fileIds :
+    fileIds.filter(id => verify.has(id) || !alreadyShared.has(id));
 
   const token = options.token ?? getStoredDriveToken();
   if (toPublish.length && !token) return { status: "needs_drive", shareId: current?.id };
@@ -145,17 +179,17 @@ export async function refreshPortfolioShare(
   try {
     for (const fileId of toPublish) {
       try {
-        published.push(...await publishPortfolioFiles(token!, [fileId], previous));
+        published.push(...await publishPortfolioFiles(token!, [fileId], tracked));
       } catch (error) {
         const code = error instanceof Error ? error.message : "";
         // A single inaccessible or deleted file must not block an existing link.
         // Authentication, rate limits and service failures still abort safely.
-        if (!current || !["DRIVE_ERROR_403", "DRIVE_ERROR_404"].includes(code)) throw error;
+        if (!current || !["DRIVE_ERROR_403", "DRIVE_ERROR_404", "UNSAFE_ATTACHMENT"].includes(code)) throw error;
         failedIds.add(fileId);
       }
     }
   } catch (error) {
-    if (token) await revokePortfolioPermissions(token, newlyAddedPermissions(published, previous)).catch(() => undefined);
+    if (token) await revokePortfolioPermissions(token, newlyAddedPermissions(published, tracked)).catch(() => undefined);
     throw error;
   }
   const failedFiles = [...new Set([
@@ -200,7 +234,7 @@ export async function refreshPortfolioShare(
     });
   } catch (error) {
     if (token) {
-      await revokePortfolioPermissions(token, newlyAddedPermissions(published, previous)).catch(
+      await revokePortfolioPermissions(token, newlyAddedPermissions(published, tracked)).catch(
         () => undefined
       );
     }
@@ -226,15 +260,15 @@ export async function refreshPortfolioShare(
 
 /** Formal Arabic note for a refresh that could not reach the principal's link. */
 export const SHARE_NEEDS_UPDATE_MESSAGE =
-  "لم تُحدَّث مشاركة ملف الأداء تلقائيًا هذه المرة. افتحي «مشاركة ملف الأداء» واضغطي «تحديث المشاركة».";
+  "تعذّر إكمال التحقق من مشاركة المرفقات. أعيدي اعتماد الشاهد أو اختاري «تحديث المشاركة» إذا كان لديك رابط قائم.";
 
 /**
  * Keeps the principal's link in step after a change, without ever blocking
  * the change itself. Returns a note to show only when something is left to do.
  */
-export async function autoRefreshShare(uid: string, token?: string | null): Promise<string> {
+export async function autoRefreshShare(uid: string, token?: string | null, approvedId?: string): Promise<string> {
   try {
-    const result = await refreshPortfolioShare(uid, { token });
+    const result = await refreshPortfolioShare(uid, { token, approvedId });
     return result.status === "needs_drive" || result.failedFiles?.length || result.revokePending
       ? SHARE_NEEDS_UPDATE_MESSAGE : "";
   } catch {

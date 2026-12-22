@@ -155,7 +155,7 @@ export default function PortfolioPage() {
 
     const ok = window.confirm(
       shareUrl
-        ? "تحديث مشاركة ملف الأداء؟ ستحتاج النسخة المحدّثة إلى طلب اعتماد جديد. احفظي التقارير الموقّعة قبل التحديث."
+        ? "تحديث مشاركة ملف الأداء وإعادة تفعيل عرض المرفقات والوثائق لمن لديه الرابط؟ ستحتاج النسخة المحدّثة إلى طلب اعتماد جديد. احفظي التقارير الموقّعة قبل التحديث."
         : "إنشاء رابط لمشاركة ملف الأداء؟ يعرض الرابط الهوية المهنية والشواهد المعتمدة وجميع الوثائق المهنية الحالية دون الوصول إلى بقية ملفاتك."
     );
     if (!ok) return;
@@ -168,8 +168,8 @@ export default function PortfolioPage() {
       const result = await refreshPortfolioShare(user.uid, {
         token,
         create: true,
-        // Only publish files not already recorded on the existing link.
-        fullCheck: false,
+        // Check live permissions even for files recorded by an earlier share.
+        fullCheck: true,
         fallbackName: user.displayName?.trim() || "",
       });
       if (!result.shareId) throw new Error("SHARE_NOT_SAVED");

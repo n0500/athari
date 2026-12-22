@@ -349,16 +349,21 @@ function ReviewInner() {
       setItem(updated);
       await refreshBackupAfterAttachmentChange(user.uid, token);
       const shareNote =
-        item.status === "approved" && result.added.length ? await autoRefreshShare(user.uid, token) : "";
+        item.status === "approved" && result.added.length ? await autoRefreshShare(user.uid, token, item.id) : "";
 
       const addedCount = result.added.length;
       const skippedCount = result.skipped.length;
+      if (shareNote) {
+        setSupportingError(true);
+        setSupportingNote("حُفظت الصور الجديدة. " + shareNote);
+        return;
+      }
       if (addedCount && skippedCount) {
         setSupportingNote(`تمت إضافة ${addedCount} صورة، وتجاوز ${skippedCount} صورة مكررة. يمكنك إعادة تحليل الصور لتحديث الوصف أو الأثر أو مؤشرات التميز.`);
       } else if (addedCount) {
         setSupportingNote(
           item.status === "approved"
-            ? `تمت إضافة ${addedCount} ${addedCount === 1 ? "صورة" : "صور"} للشاهد، وظهرت في مشاركة ملف الأداء. ${shareNote}`.trim()
+            ? `تمت إضافة ${addedCount} ${addedCount === 1 ? "صورة" : "صور"} للشاهد. ${shareNote}`.trim()
             : `تمت إضافة ${addedCount} ${addedCount === 1 ? "صورة" : "صور"} للشاهد. التحليل اختياري ويمكن تشغيله من الزر أدناه.`
         );
       } else {
@@ -572,9 +577,7 @@ function ReviewInner() {
         (attachment) => attachment.sourceKind !== "drive_link" && attachment.driveFileId
       );
 
-      // Re-approving an approved evidence whose primary element is unchanged and
-      // whose files already sit in that element's folder only edits text:
-      // Google Drive is not needed, so no Google window opens.
+      // Files already in place still need a permission check on approval.
       const previousPrimary =
         item.approvedContent?.classifications?.find((entry) => entry.isPrimary)?.elementId ??
         item.approvedContent?.elementId;
@@ -585,7 +588,7 @@ function ReviewInner() {
         item.status === "approved" && previousPrimary === primary.elementId && (!movable.length || filesInPlace);
 
       // Must stay the first await of the tap, so the browser allows the Google window.
-      const token = textOnly ? getStoredDriveToken() : await ensureDriveAccessToken();
+      const token = originals.some(file => file.driveFileId) ? await ensureDriveAccessToken() : getStoredDriveToken();
 
       let movedParentId: string | undefined;
       if (!textOnly && token && movable.length) {
@@ -658,7 +661,7 @@ function ReviewInner() {
       }
 
       // Keep the principal's link in step with the newly approved content.
-      const shareNote = await autoRefreshShare(user.uid, token);
+      const shareNote = await autoRefreshShare(user.uid, token, id);
       router.push(shareNote ? "/portfolio?added=1&share_pending=1" : "/portfolio?added=1");
     } catch (caught) {
       const raw = caught instanceof Error ? caught.message : "UNKNOWN";
@@ -989,6 +992,9 @@ function ReviewInner() {
 
       <div className="ath-sticky">
         <div className="v7-field-head"><strong>الاعتماد</strong><InfoTip text="بعد الاعتماد يدخل الشاهد في ملف الأداء وتُحتسب فقط بنود المتابعة التي أكدتِها." /></div>
+        {originals.some(file => file.driveFileId) && (
+          <p className="ath-fine">عند الاعتماد، يصبح كل مرفق متاحًا للمشاهدة لأي شخص لديه رابطه، حتى قبل إنشاء ملف الأداء.</p>
+        )}
         <button type="button" className="ath-btn primary block" onClick={approve} disabled={!canApprove || saving}>
           <Glyph name="check" />{saving ? "جاري الاعتماد…" : "اعتماد الشاهد"}
         </button>
