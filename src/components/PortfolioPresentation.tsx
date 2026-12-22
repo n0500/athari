@@ -20,6 +20,7 @@ import {
 } from "@/components/athari-ui/Ui";
 import { ProfessionalIdentityCard } from "@/components/ProfessionalIdentityCard";
 import { EvidenceReport } from "@/components/EvidenceReport";
+import { EvidenceCards } from "./portfolio-view/EvidenceCards";
 import { ShareEvidenceCard } from "@/components/ShareEvidenceCard";
 import { BackToTop } from "@/components/BackToTop";
 import { OFFICIAL_TEACHER_FRAMEWORK_V2 } from "@/data/official-teacher-framework";
@@ -273,9 +274,16 @@ export function PortfolioPresentation({
                 ),
               }))}
               evidenceList={
-                <div className="sec-list">
-                  {activeGroup.evidence.map((item) => cardFor(item))}
-                </div>
+                <EvidenceCards
+                  items={activeGroup.evidence}
+                  element={activeGroup.element.id}
+                  requirements={activeDocumented}
+                  report={setReport}
+                  owner={share.professionalProfile?.fullName || share.ownerDisplayName || ""}
+                  previous={<div className="sec-list">
+                    {activeGroup.evidence.map((item) => cardFor(item))}
+                  </div>}
+                />
               }
             />
 
@@ -449,3 +457,4 @@ export function PortfolioPresentation({
     </>
   );
 }
+
