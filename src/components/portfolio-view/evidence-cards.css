@@ -19,7 +19,7 @@
 .ev-info h3{display:flex;align-items:center;gap:6px;margin:0 0 5px;color:var(--pv-primary);font-size:17px}
 .ev-info h3:before{content:"";width:4px;height:16px;background:var(--pv-accent);border-radius:3px}
 .ev-result{background:var(--pv-impact-bg);border-radius:12px}
-.ev-media iframe,.ev-photo,.ev-wait{display:block;width:100%;height:clamp(360px,65vh,760px);object-fit:contain;border:none;background:var(--pv-secondary);border-radius:12px}
+.ev-photo,.ev-wait{display:block;width:100%;height:clamp(360px,65vh,760px);object-fit:contain;border:none;background:var(--pv-secondary);border-radius:12px}
 .ev-wait{display:grid;place-items:center;padding:14px;height:230px}
 .ev-source{display:flex;margin-top:12px}
 .ev-strip{overflow:auto;flex-wrap:nowrap;justify-content:flex-start;padding:4px}
@@ -96,3 +96,5 @@
   --pv-line:var(--line,#d8e7e4);--pv-accent:var(--gold,#9b7a3a);--pv-radius:16px;
 }
 .ev-cards .ev-paper img{max-width:none!important}
+.ev-unavailable{display:grid;justify-items:center;gap:8px;text-align:center;overflow-wrap:anywhere;padding:14px 6px;background:var(--pv-secondary);border-radius:12px;font-size:13px}
+.ev-strip .ev-cover svg{width:60%;height:80%;max-height:38px}
