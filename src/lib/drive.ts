@@ -247,6 +247,10 @@ async function listPermissions(token: string, fileId: string) {
 }
 
 async function createAnyoneReader(token: string, fileId: string) {
+  // An attachment must never grant access to a whole folder or its drafts.
+  const file = await getDriveFile(token, fileId);
+  if (!file.mimeType || file.mimeType === "application/vnd.google-apps.folder" ||
+      file.mimeType === "application/vnd.google-apps.shortcut") throw Error("UNSAFE_ATTACHMENT");
   return driveJson<{ id: string }>(
     token,
     `${DRIVE_API}/files/${encodeURIComponent(fileId)}/permissions?fields=id`,
@@ -276,7 +280,7 @@ export async function publishPortfolioFiles(
       const current = await listPermissions(token, driveFileId);
       const anyoneReader = current.permissions.find(
         (permission) =>
-          permission.type === "anyone" && permission.role === "reader"
+          permission.type === "anyone" && ["reader", "commenter", "writer"].includes(permission.role)
       );
 
       if (anyoneReader) {
@@ -289,7 +293,7 @@ export async function publishPortfolioFiles(
         published.push({
           driveFileId,
           permissionId: anyoneReader.id,
-          createdByAthari: prior?.createdByAthari ?? false,
+          createdByAthari: anyoneReader.role === "reader" && Boolean(prior?.createdByAthari),
         });
         continue;
       }
